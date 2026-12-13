@@ -3,7 +3,10 @@
 import os
 import re
 import stat
+import threading
+import unicodedata
 from functools import lru_cache
+from pathlib import Path
 
 from mutagen import MutagenError
 from mutagen.id3 import (
@@ -13,9 +16,17 @@ from mutagen.id3 import (
 # Keep version names such as "(Live)" or "(Club Remix)".
 _VIDEO_LABEL = re.compile(
     r"\s*(?:[-–—|]\s*)?[(\[]\s*(?:official\s+)?"
-    r"(?:(?:(?:music|lyrics?)\s+)?video|audio|lyrics?|visuali[sz]er|hd|4k)"
+    r"(?:(?:(?:music|lyrics?)\s+)?video|audio|lyrics?|visuali[sz]er|hd|4k|(?:full )?leak(?:ed)?|unreleased)"
     r"(?:\s+(?:hd|4k))?\s*[)\]]"
     r"|\s+(?:[-–—|]\s*)?official\s+(?:music video|video|audio|lyric video)$",
+    re.IGNORECASE,
+)
+_VIDEO_ID = re.compile(r"\s*\[[a-zA-Z0-9_-]{11}\]$")
+_PROMO = re.compile(
+    r"\s*(?:[/⧸|•–—-]+\s*)?(?:"
+    r"(?:telegram|instagram|tiktok|discord|twitter)\s*(?:[:/\-]\s*@?|@)[\w.\-]+"
+    r"|(?:https?://)?(?:t\.me|instagram\.com|tiktok\.com|discord\.gg)/\S+"
+    r"|(?<!ft\. )(?<!feat\. )(?<!ft )(?<!feat )@[\w.\-]+)\s*$",
     re.IGNORECASE,
 )
 # Some uploads credit a group and its performers after the song title.
@@ -32,7 +43,10 @@ def _text(value):
 
 
 def _clean_title(title):
-    return _text(_VIDEO_LABEL.sub(" ", title)) or title
+    cleaned = _VIDEO_ID.sub("", title)
+    cleaned = _VIDEO_LABEL.sub(" ", cleaned).strip()
+    cleaned = _PROMO.sub("", cleaned).strip()
+    return _text(_VIDEO_LABEL.sub(" ", cleaned)) or title
 
 
 def music_tags(info):
@@ -59,6 +73,12 @@ def music_tags(info):
             artist, title = left, right
     artist = artist or channel
 
+    # A provider may supply only the base track for a live or guest version.
+    if track and title.casefold().startswith(track.casefold() + " "):
+        suffix = title[len(track):]
+        if re.search(r"\b(remix|live|acoustic|instrumental|feat|ft|featuring)\b", suffix, re.I):
+            track += suffix
+
     year = field("release_year") or field("release_date")[:4]
     return {
         TIT2: track or title or field("id"),
@@ -73,16 +93,59 @@ def music_tags(info):
     }
 
 
-def tag_mp3(path, info):
+FIELDS = {
+    "title": TIT2, "artist": TPE1, "album_artist": TPE2, "album": TALB,
+    "year": TDRC, "genre": TCON, "track": TRCK, "disc": TPOS, "composer": TCOM,
+}
+
+# One worker, multiple download and Flask threads. Keep disk publication and
+# collision checks in the same critical section, never the network lookup.
+library_lock = threading.RLock()
+
+
+def read_tags(path):
     try:
-        tags = ID3(path)
+        return ID3(path)
     except ID3NoHeaderError:
-        tags = ID3()
-    # Keep embedded artwork. Do not copy video descriptions or upload dates.
-    for frame, value in music_tags(info).items():
+        return ID3()
+
+
+def tag_mp3(path, info, *, lookup=False):
+    tags = read_tags(path)
+    values = music_tags(info)
+    if lookup and values[TPE1] and values[TIT2]:
+        from .catalog import enrich
+        enrich(values, tags, info.get("duration"))
+    for frame, value in values.items():
         if value:
             tags.add(frame(encoding=1, text=value))
     tags.save(path, v2_version=3, v1=0)
+    return song_filename(values[TPE1], values[TIT2])
+
+
+def song_filename(artist, title):
+    return safe_filename(" - ".join(filter(None, (artist, title))))
+
+
+def safe_filename(stem):
+    stem = unicodedata.normalize("NFC", _text(stem))
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "-", stem).strip(" .")
+    stem = stem.encode()[:220].decode(errors="ignore").rstrip(" .") or "Untitled"
+    if re.match(r"^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", stem, re.I):
+        stem = "_" + stem
+    return stem + ".mp3"
+
+
+def available_name(directory, name, original=None):
+    """Retain a duplicate's existing suffix when cleaning the same song again."""
+    base = name[:-4]
+    if original and re.fullmatch(re.escape(base) + r"(?: \([0-9]+\))?\.mp3", original):
+        return original
+    index = 1
+    while os.path.lexists(Path(directory) / name):
+        index += 1
+        name = f"{base} ({index}).mp3"
+    return name
 
 
 @lru_cache(maxsize=4096)

@@ -50,6 +50,7 @@ function renderFiles(type) {
   list.replaceChildren(...files.map((name) => {
     const row = $('#file-row').content.firstElementChild.cloneNode(true);
     row.dataset.name = name;
+    if (type !== 'mp3') row.querySelector('[data-action="edit"]').remove();
     row.querySelector('.row-name').textContent = type === 'mp3' ? trackLabel(name) : name;
     row.querySelector('.row-name').title = name;
     row.querySelector('.row-download').href = `/${type}s/${encodeURIComponent(name)}`;
@@ -153,12 +154,156 @@ function playVideo(name) {
 }
 $('#video-dialog').addEventListener('wa-hide', () => $('#video').pause());
 
+// ---- MP3 editor and cleanup preview ----
+const form = $('#song-form');
+const songURL = name => `/api/mp3/${encodeURIComponent(name)}`;
+let editing;
+let cleanupItems = [];
+
+async function requestJSON(url, body) {
+  const res = await fetch(url, body ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  } : { cache: 'no-store' });
+  const result = await res.json();
+  if (!res.ok) throw new Error(result.error || 'Unable to update the library.');
+  return result;
+}
+
+function filenameHint() {
+  const { artist, title, filename } = form.elements;
+  filename.placeholder = [artist.value.trim(), title.value.trim()].filter(Boolean).join(' - ') + '.mp3';
+}
+
+function fillSong(fields) {
+  for (const [key, value] of Object.entries(fields)) form.elements[key].value = value;
+  form.elements.filename.value = '';
+  filenameHint();
+}
+
+async function editSong(name) {
+  try {
+    editing = await requestJSON(songURL(name));
+    fillSong(editing.fields);
+    $('#edit-error').textContent = '';
+    $('#song-dialog').open = true;
+  } catch (error) { toast(error.message); }
+}
+
+async function saveSong(item, fields, filename = '') {
+  const result = await requestJSON(songURL(item.name), { revision: item.revision, fields, filename });
+  if (currentTrack === item.name && result.name !== currentTrack) {
+    const position = audio.currentTime;
+    const resume = !audio.paused;
+    currentTrack = result.name;
+    audio.src = `/mp3s/${encodeURIComponent(currentTrack)}`;
+    audio.currentTime = position;
+    if (resume) audio.play().catch(() => toast('Unable to resume playback.'));
+    $('#now-playing').textContent = trackLabel(currentTrack);
+    syncPlayingState();
+  }
+  return result.name;
+}
+
+form.addEventListener('input', filenameHint);
+$('#clean-song').addEventListener('click', () => {
+  for (const [key, value] of Object.entries(editing.cleaned)) {
+    if (form.elements[key].value === editing.fields[key]) form.elements[key].value = value;
+  }
+  filenameHint();
+});
+$('#save-song').addEventListener('click', () => form.requestSubmit());
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  if ($('#save-song').loading) return;
+  const { filename, ...fields } = Object.fromEntries(new FormData(form));
+  $('#save-song').loading = true;
+  try {
+    const saved = await saveSong(editing, fields, filename);
+    $('#song-dialog').open = false;
+    toast(`Saved ${saved}`, 'success');
+  } catch (error) {
+    $('#edit-error').textContent = error.message;
+  } finally { $('#save-song').loading = false; }
+});
+
+const cleanupList = $('#cleanup-list');
+const applyCleanup = $('#apply-cleanup');
+const cleanupStatus = $('#cleanup-status');
+
+function cleanupRow(item, index) {
+  const row = document.createElement('label');
+  const box = document.createElement('input');
+  box.type = 'checkbox';
+  box.value = index;
+  box.checked = true;
+  const description = document.createElement('span');
+  const before = document.createElement('small');
+  before.textContent = item.name;
+  const after = document.createElement('strong');
+  after.textContent = item.proposed;
+  description.append(before, after);
+  for (const key of Object.keys(item.cleaned)) {
+    if (item.fields[key] === item.cleaned[key]) continue;
+    const detail = document.createElement('small');
+    detail.textContent = `${key.replace('_', ' ')} · ${item.fields[key] || '—'} → ${item.cleaned[key]}`;
+    description.append(detail);
+  }
+  row.append(box, description);
+  return row;
+}
+
+cleanupList.addEventListener('change', () => {
+  applyCleanup.disabled = !cleanupList.querySelector(':checked');
+});
+$('#clean-library').addEventListener('click', async () => {
+  const button = $('#clean-library');
+  button.loading = true;
+  try {
+    const { changes, skipped } = await requestJSON('/api/cleanup');
+    cleanupItems = changes;
+    cleanupList.replaceChildren(...changes.map(cleanupRow));
+    cleanupStatus.textContent = (changes.length
+      ? 'Review the proposed names and tags. Duplicates get a number. Existing covers stay in place.'
+      : 'No changes needed.') + (skipped.length ? ` Skipped ${skipped.length} unreadable files.` : '');
+    applyCleanup.disabled = !changes.length;
+    $('#cleanup-dialog').open = true;
+  } catch (error) { toast(error.message); }
+  finally { button.loading = false; }
+});
+applyCleanup.addEventListener('click', async () => {
+  const boxes = [...cleanupList.querySelectorAll(':checked')];
+  if (!boxes.length || applyCleanup.loading) return;
+  applyCleanup.loading = true;
+  $('#clean-library').disabled = true;
+  let saved = 0;
+  let failed = 0;
+  for (const box of boxes) {
+    const item = cleanupItems[box.value];
+    cleanupStatus.textContent = `Updating ${saved + failed + 1} of ${boxes.length}…`;
+    try {
+      await saveSong(item, item.cleaned);
+      box.closest('label').remove();
+      saved++;
+    } catch (error) {
+      failed++;
+      box.nextElementSibling.append(document.createTextNode(error.message));
+    }
+  }
+  applyCleanup.loading = false;
+  $('#clean-library').disabled = false;
+  const summary = `Updated ${saved} of ${boxes.length} songs.`;
+  cleanupStatus.textContent = summary;
+  if (!failed) $('#cleanup-dialog').open = false;
+  toast(summary, failed ? 'warning' : 'success');
+});
+
 // ---- Row actions (one delegated listener per list) ----
 document.querySelectorAll('#mp3-list, #mp4-list').forEach((list) => list.addEventListener('click', async (e) => {
   const button = e.target.closest('[data-action]');
   if (!button) return;
   const name = button.closest('.row').dataset.name;
   const type = list.dataset.type;
+  if (button.dataset.action === 'edit') return editSong(name);
   if (button.dataset.action === 'play') return type === 'mp3' ? playTrack(name) : playVideo(name);
   if (await confirmAction(`Delete “${name}”? This cannot be undone.`)) {
     if (await post(`/delete/${type}/${encodeURIComponent(name)}`)) button.closest('.row').remove();

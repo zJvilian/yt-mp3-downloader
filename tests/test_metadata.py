@@ -158,25 +158,34 @@ class MetadataTests(unittest.TestCase):
     def test_playlist_entries_only_appear_after_tagging(self):
         published = []
 
-        def check_staged(path, info):
+        def check_staged(path, info, **kwargs):
             self.assertEqual(self.client.get("/api/file-list").get_json()["mp3_files"], published)
             self.assertEqual(self.client.get("/mp3s/" + str(Path(path).relative_to(self.directory))).status_code, 404)
             response = self.client.get("/download-all/mp3")
             with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
                 self.assertEqual(archive.namelist(), published)
             response.close()
-            tag_mp3(path, info)
+            return tag_mp3(path, info, **kwargs)
 
         def progress(job, data):
             name = Path(data["info_dict"]["filepath"]).name
             published.append(name)
             library = self.client.get("/api/file-list").get_json()
             self.assertEqual(library["mp3_files"], published)
-            self.assertEqual(library["mp3_labels"][name], f"A – {Path(name).stem}")
+            self.assertEqual(library["mp3_labels"][name], f"A – {data['info_dict']['title'][4:]}")
 
         with patch("app.downloader.tag_mp3", side_effect=check_staged):
             self.simulate_download([("One.mp3", "A - One"), ("Two.mp3", "A - Two")], progress, playlist=True)
-        self.assertEqual(published, ["One.mp3", "Two.mp3"])
+        self.assertEqual(published, ["A - One.mp3", "A - Two.mp3"])
+
+    def test_duplicate_downloads_are_distinct_and_not_overwritten(self):
+        original = self.directory / "Artist - Song.mp3"
+        original.write_bytes(b"old")
+        self.simulate_download([("1.mp3", "Artist - Song"), ("2.mp3", "Artist - Song")],
+                               Mock(), playlist=True)
+        self.assertEqual(original.read_bytes(), b"old")
+        for number in (2, 3):
+            self.assertEqual(str(ID3(self.directory / f"Artist - Song ({number}).mp3")["TIT2"]), "Song")
 
     def test_tagging_failure_keeps_previous_copy_and_does_not_count_song(self):
         self.path.write_bytes(b"original")
@@ -190,7 +199,7 @@ class MetadataTests(unittest.TestCase):
 
     def test_cancellation_during_tagging_does_not_publish(self):
         progress = Mock()
-        with patch("app.downloader.tag_mp3", side_effect=lambda *_: cancel_download("job")):
+        with patch("app.downloader.tag_mp3", side_effect=lambda *_, **kw: cancel_download("job")):
             with self.assertRaisesRegex(RuntimeError, "cancelled"):
                 self.simulate_download([(self.path.name, "Song")], progress)
         progress.assert_not_called()

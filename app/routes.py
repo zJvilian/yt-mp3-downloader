@@ -9,6 +9,8 @@ from flask import (
     current_app, render_template, request, jsonify, Response,
     redirect, url_for, flash, send_from_directory, send_file, stream_with_context
 )
+from .editor import editor
+from .metadata import library_lock
 from .downloader import download_youtube, cancel_download
 from .auto_reload import (
     get_filtered_files, notify_clients, handle_event_stream, get_files_response
@@ -18,6 +20,7 @@ from .auto_reload import (
 active_downloads = {}
 
 def register_routes(app):
+    app.register_blueprint(editor)
 
     @app.route("/", methods=["GET", "POST"])
     def index():
@@ -27,6 +30,7 @@ def register_routes(app):
 
             quality = request.form.get("quality", "192")
             height = request.form.get("height", "1080")
+            lookup = request.form.get("lookup") == "on"
             playlist = request.form.get("playlist") == "on"
             parsed = urlsplit(url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname or fmt not in {"mp3", "mp4"} or quality not in {"128", "192", "320"} or height not in {"720", "1080", "2160"}:
@@ -65,7 +69,7 @@ def register_routes(app):
                         to_mp3=to_mp3,
                         download_id=download_id,
                         progress_callback=progress_cb,
-                        output_dir=output_dir, quality=quality, height=height, playlist=playlist,
+                        output_dir=output_dir, quality=quality, height=height, playlist=playlist, lookup=lookup,
                     )
                     if active_downloads[download_id]["status"] != "cancelled":
                         active_downloads[download_id]["status"] = "completed"
@@ -134,7 +138,8 @@ def register_routes(app):
         # Check if file exists and delete it
         if os.path.exists(filepath):
             try:
-                os.remove(filepath)
+                with library_lock:
+                    os.remove(filepath)
                 # Notify clients of change
                 notify_clients()
                 return jsonify({"success": True})
@@ -152,7 +157,8 @@ def register_routes(app):
             for name in names:
                 path = os.path.join(directory, name)
                 try:
-                    os.remove(path)  # removes a symlink itself, never its target
+                    with library_lock:
+                        os.remove(path)
                 except OSError:
                     failed.append(name)
         for key in [k for k, v in active_downloads.items() if v["status"] != "downloading"]:

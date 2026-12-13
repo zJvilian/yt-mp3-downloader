@@ -3,7 +3,7 @@ import threading
 import tempfile
 import yt_dlp
 from .config import Config
-from .metadata import tag_mp3
+from .metadata import available_name, library_lock, tag_mp3
 
 _cancelled = set()
 _lock = threading.Lock()
@@ -16,7 +16,7 @@ def cancel_download(download_id):
 
 
 def download_youtube(url, to_mp3=True, download_id=None, progress_callback=None,
-                     output_dir=None, quality="192", height="1080", playlist=False):
+                     output_dir=None, quality="192", height="1080", playlist=False, lookup=False):
     output_dir = os.path.abspath(output_dir or (Config.OUTPUT_DIR_MP3 if to_mp3 else Config.OUTPUT_DIR_MP4))
 
     def hook(data):
@@ -31,12 +31,12 @@ def download_youtube(url, to_mp3=True, download_id=None, progress_callback=None,
             path = info["filepath"]
             if not path.lower().endswith(".mp3") or os.path.dirname(path) != temporary:
                 raise RuntimeError("Expected a converted MP3 in the download directory")
-            tag_mp3(path, info)
+            name = tag_mp3(path, info, lookup=lookup)
             # Publish each playlist entry atomically, after the last write.
-            with _lock:
+            with library_lock, _lock:
                 if download_id in _cancelled:
                     raise RuntimeError("Download cancelled")
-                destination = os.path.join(output_dir, os.path.basename(path))
+                destination = os.path.join(output_dir, available_name(output_dir, name))
                 os.replace(path, destination)
             info["filepath"] = destination
         if progress_callback:
@@ -47,7 +47,7 @@ def download_youtube(url, to_mp3=True, download_id=None, progress_callback=None,
         with tempfile.TemporaryDirectory(prefix="download-", dir=output_dir) as temporary:
             opts = {
                 "paths": {"home": temporary if to_mp3 else output_dir, "temp": temporary},
-                "outtmpl": "%(title)s [%(id)s].%(ext)s",
+                "outtmpl": "audio-%(autonumber)s.%(ext)s" if to_mp3 else "%(title)s [%(id)s].%(ext)s",
                 "format": "bestaudio/best" if to_mp3 else f"bv*[ext=mp4][height<={height}]+ba[ext=m4a]/b[ext=mp4][height<={height}]",
                 "merge_output_format": "mp4",
                 "noplaylist": not playlist,

@@ -4,7 +4,7 @@ import time
 
 from flask import current_app
 
-from .metadata import library_labels
+from .metadata import library_labels, library_lock
 
 file_changes = {"last_update": time.monotonic(), "clients": 0}
 
@@ -12,7 +12,7 @@ file_changes = {"last_update": time.monotonic(), "clients": 0}
 def get_filtered_files():
     """Only completed media in the root of each library is public."""
     def listed(directory, extension):
-        with os.scandir(directory) as entries:
+        with library_lock, os.scandir(directory) as entries:
             return sorted(entry.name for entry in entries
                           if entry.name.lower().endswith(extension)
                           and entry.is_file(follow_symlinks=False))

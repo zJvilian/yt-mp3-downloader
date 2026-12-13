@@ -63,6 +63,10 @@
             <wa-option value="2160">4K</wa-option>
           </wa-select>
           <wa-switch form="download-form" name="playlist" value="on" data-persist>Download entire playlists</wa-switch>
+          <wa-switch form="download-form" name="lookup" value="on" data-persist>
+            Look up MP3 tags and artwork
+            <span slot="hint">Send artist, title and duration to MusicBrainz for new songs.</span>
+          </wa-switch>
         </div>
       </wa-details>
     </wa-card>
@@ -78,6 +82,9 @@
       <div class="section-head">
         <h2>Library</h2>
         <div class="section-actions">
+        <wa-button id="clean-library" size="s" appearance="outlined">
+          <wa-icon slot="start" name="wand-magic-sparkles"></wa-icon> Clean up MP3s
+        </wa-button>
         <wa-button id="download-all" size="s" appearance="outlined">
           <wa-icon slot="start" name="file-zipper"></wa-icon> Download all
         </wa-button>
@@ -124,6 +131,33 @@
     <video id="video" controls playsinline></video>
   </wa-dialog>
 
+  <wa-dialog id="song-dialog" label="Edit song">
+    <form id="song-form" class="song-fields">
+      {% for key, label in [('title','Title'), ('artist','Artist'), ('album','Album'),
+          ('album_artist','Album artist'), ('year','Year'), ('genre','Genre'),
+          ('track','Track'), ('disc','Disc'), ('composer','Composer')] %}
+        <label{% if key == "composer" %} class="wide"{% endif %}>{{ label }}
+          <input name="{{ key }}" maxlength="500" {% if key == 'title' %}required{% endif %}>
+        </label>
+      {% endfor %}
+      <label class="wide">Filename
+        <input name="filename" maxlength="220" autocomplete="off">
+      </label>
+      <small class="wide">Leave the filename blank to use the artist and title. Duplicates get a number.</small>
+      <span class="wide" role="alert" id="edit-error"></span>
+    </form>
+    <wa-button slot="footer" id="clean-song" appearance="plain">Clean up</wa-button>
+    <wa-button slot="footer" data-dialog="close">Cancel</wa-button>
+    <wa-button slot="footer" variant="brand" id="save-song">Save</wa-button>
+  </wa-dialog>
+
+  <wa-dialog id="cleanup-dialog" label="Clean up MP3s">
+    <p id="cleanup-status" role="status"></p>
+    <div id="cleanup-list"></div>
+    <wa-button slot="footer" data-dialog="close">Close</wa-button>
+    <wa-button slot="footer" id="apply-cleanup" variant="brand">Apply selected</wa-button>
+  </wa-dialog>
+
   <wa-dialog id="confirm-dialog" label="Are you sure?">
     <p id="confirm-message"></p>
     <wa-button slot="footer" appearance="plain" data-dialog="close">Cancel</wa-button>
@@ -136,6 +170,7 @@
     <li class="row">
       <wa-button class="row-play" data-action="play" appearance="filled" variant="brand" pill size="s"><wa-icon name="play" label="Play"></wa-icon></wa-button>
       <span class="row-name"></span>
+      <wa-button data-action="edit" title="Edit song" appearance="plain" size="s"><wa-icon name="pen" label="Edit song"></wa-icon></wa-button>
       <wa-button class="row-download" appearance="plain" size="s"><wa-icon name="download" label="Download"></wa-icon></wa-button>
       <wa-button data-action="delete" appearance="plain" size="s" variant="danger"><wa-icon name="trash-can" label="Delete"></wa-icon></wa-button>
     </li>

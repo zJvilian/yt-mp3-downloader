@@ -24,6 +24,13 @@ class AppTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'name="quality"', response.data)
 
+    def test_catalog_setting_reaches_the_download_job(self):
+        with patch('app.routes.threading.Thread') as thread, patch('app.routes.download_youtube') as download:
+            for setting in ('', 'on'):
+                self.client.post('/', data={'url': 'https://example.com/song', 'lookup': setting})
+                thread.call_args.kwargs['target']()
+                self.assertEqual(download.call_args.kwargs['lookup'], setting == 'on')
+
     def test_invalid_requests_do_not_start_jobs(self):
         with patch('app.routes.threading.Thread') as thread:
             for url in ['file:///etc/passwd', 'not-a-url']:

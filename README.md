@@ -25,9 +25,11 @@ Cookies are optional for local use. Docker mounts the root `cookies.txt`; supply
 
 Each song stays in a temporary directory until conversion, cover embedding (when available), and ID3v2.3 tagging finish. The library and ZIP download then include it, even while the rest of a playlist is downloading. A failed or cancelled tagging step leaves any previous copy in place.
 
-The app uses the source's track and artist fields first. If those are missing, it tries an `Artist - Title` video title and falls back to the channel name for the artist. It removes common video labels and keeps version names such as remixes. Album, release year, track and disc numbers, genre and composer depend on the source. There are no external catalog lookups.
+New MP3s use `Artist - Title.mp3` or just the title when the artist is unknown. A duplicate gets a suffix such as ` (2)` to protect the existing file. The app prefers the source's music fields and falls back to parsing the video title and channel. It removes common video labels, promotional links and leak tags while retaining remix names, guest credits and live versions.
 
-The library and player read the embedded artist and title, falling back to the filename for untagged files. Existing files are read without rewriting them. Filenames still include the video ID so different uploads can share a title.
+**Look up MP3 tags and artwork** is off by default under Download settings. Enabling it sends the artist, title and duration of each new MP3 to [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API/Search). A close duration and matching credits and title are required. A clear match can fill missing album, year and genre fields and replace the video thumbnail with a cover from the [Cover Art Archive](https://musicbrainz.org/doc/Cover_Art_Archive/API). Missing or ambiguous results and network errors leave local data in place. The setting is remembered in the current browser.
+
+Use the pencil beside a song to edit tags, choose a filename or preview **Clean up** before saving. **Clean up MP3s** previews local changes for the library and lets you select which files to update. Cleanup keeps existing artwork and requires no network calls. Saving a renamed song changes its download URL. Audio is copied without re-encoding.
 
 ## Reliability and limitations
 
