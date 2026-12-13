@@ -128,7 +128,7 @@ wa-tab-panel { --padding: var(--wa-space-m) 0 0; }
 .song-fields .wide { grid-column: 1 / -1; }
 .song-fields small, #cleanup-list small { color: var(--wa-color-text-quiet); overflow-wrap: anywhere; }
 #edit-error { color: var(--wa-color-danger-on-quiet); }
-#edit-error:empty { display: none; }
+#edit-cover:empty, #edit-error:empty { display: none; }
 #cleanup-list label {
   display: flex;
   align-items: start;

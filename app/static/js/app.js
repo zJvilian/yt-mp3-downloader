@@ -180,10 +180,17 @@ function fillSong(fields) {
   filenameHint();
 }
 
+function coverHint(item) {
+  return item.crops.map(({width, height, side}) =>
+    `Center-crop cover from ${width} × ${height} to ${side} × ${side} px`
+  ).join(' · ');
+}
+
 async function editSong(name) {
   try {
     editing = await requestJSON(songURL(name));
     fillSong(editing.fields);
+    $('#edit-cover').textContent = coverHint(editing);
     $('#edit-error').textContent = '';
     $('#song-dialog').open = true;
   } catch (error) { toast(error.message); }
@@ -241,7 +248,13 @@ function cleanupRow(item, index) {
   before.textContent = item.name;
   const after = document.createElement('strong');
   after.textContent = item.proposed;
-  description.append(before, after);
+  if (item.name !== item.proposed) description.append(before);
+  description.append(after);
+  if (item.crops.length) {
+    const cover = document.createElement('small');
+    cover.textContent = coverHint(item);
+    description.append(cover);
+  }
   for (const key of Object.keys(item.cleaned)) {
     if (item.fields[key] === item.cleaned[key]) continue;
     const detail = document.createElement('small');
@@ -263,7 +276,7 @@ $('#clean-library').addEventListener('click', async () => {
     cleanupItems = changes;
     cleanupList.replaceChildren(...changes.map(cleanupRow));
     cleanupStatus.textContent = (changes.length
-      ? 'Review the proposed names and tags. Duplicates get a number. Existing covers stay in place.'
+      ? 'Review names, tags and square cover crops. Duplicates get a number.'
       : 'No changes needed.') + (skipped.length ? ` Skipped ${skipped.length} unreadable files.` : '');
     applyCleanup.disabled = !changes.length;
     $('#cleanup-dialog').open = true;

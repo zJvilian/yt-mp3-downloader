@@ -13,6 +13,8 @@ from mutagen.id3 import (
     ID3, ID3NoHeaderError, TALB, TCOM, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TRCK,
 )
 
+from .artwork import square_covers
+
 # Keep version names such as "(Live)" or "(Club Remix)".
 _VIDEO_LABEL = re.compile(
     r"\s*(?:[-–—|]\s*)?[(\[]\s*(?:official\s+)?"
@@ -116,6 +118,7 @@ def tag_mp3(path, info, *, lookup=False):
     if lookup and values[TPE1] and values[TIT2]:
         from .catalog import enrich
         enrich(values, tags, info.get("duration"))
+    square_covers(tags)
     for frame, value in values.items():
         if value:
             tags.add(frame(encoding=1, text=value))

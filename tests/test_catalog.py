@@ -1,10 +1,12 @@
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
 
 from mutagen.id3 import APIC, ID3
+from PIL import Image
 
 from app.catalog import _musicbrainz
 from app.metadata import tag_mp3
@@ -51,17 +53,29 @@ class CatalogTests(unittest.TestCase):
         tag_mp3(self.path, self.info, lookup=True)
         self.assertNotIn("TALB", ID3(self.path))
 
-    @patch("app.catalog._fetch", return_value=b"\xff\xd8\xffimage\xff\xd9")
+    @patch("app.catalog._fetch")
     @patch("app.catalog._musicbrainz")
     def test_lookup_enriches_and_preserves_known_fields(self, lookup, fetch):
+        jpeg = BytesIO()
+        Image.new("RGB", (81, 120), "red").save(jpeg, "JPEG")
+        fetch.return_value = jpeg.getvalue()
         lookup.side_effect = [{"recordings": [self.recording]}, {"genres": [{"name": "Pop", "count": 3}]}]
         tag_mp3(self.path, dict(self.info, release_year=2002), lookup=True)
         tags = ID3(self.path)
         self.assertEqual(str(tags["TALB"]), "Album")
         self.assertEqual(str(tags["TDRC"]), "2002")
         self.assertEqual(str(tags["TCON"]), "Pop")
-        self.assertEqual(tags.getall("APIC")[0].data, fetch.return_value)
+        cover, = tags.getall("APIC")
+        self.assertEqual(cover.mime, "image/jpeg")
+        with Image.open(BytesIO(cover.data)) as square:
+            self.assertEqual(square.size, (81, 81))
 
+    @patch("app.catalog._fetch", return_value=b"\xff\xd8\xffbroken\xff\xd9")
+    @patch("app.catalog._musicbrainz")
+    def test_bad_catalog_image_keeps_original_thumbnail(self, lookup, fetch):
+        lookup.side_effect = [{"recordings": [self.recording]}, {"genres": []}]
+        tag_mp3(self.path, self.info, lookup=True)
+        self.assertEqual(ID3(self.path).getall("APIC")[0].data, b"thumbnail")
 
     @patch("app.catalog.time.sleep")
     @patch("app.catalog._fetch")

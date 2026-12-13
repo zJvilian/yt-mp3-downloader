@@ -10,6 +10,7 @@ from flask import Blueprint, current_app, jsonify, request
 from mutagen import MutagenError
 from mutagen.id3 import TIT2, TPE1
 
+from .artwork import square_covers
 from .auto_reload import get_filtered_files, notify_clients
 from .metadata import (
     FIELDS, _text, available_name, library_lock, music_tags, read_tags, safe_filename,
@@ -31,13 +32,15 @@ def _fields(tags):
 
 def _preview(path):
     revision = _revision(path)
-    fields = _fields(read_tags(path))
+    tags = read_tags(path)
+    fields = _fields(tags)
     parsed = music_tags({"title": fields["title"] or path.stem, "artist": fields["artist"]})
     cleaned = dict(fields, title=parsed[TIT2], artist=parsed[TPE1])
     if not fields["album_artist"] and not fields["artist"]:
         cleaned["album_artist"] = parsed[TPE1]
     proposed = song_filename(cleaned["artist"], cleaned["title"])
     return dict(name=path.name, revision=revision, fields=fields, cleaned=cleaned,
+                crops=square_covers(tags, preview=True),
                 proposed=available_name(path.parent, proposed, path.name))
 
 
@@ -48,7 +51,7 @@ def preview_cleanup():
     for name in get_filtered_files()[0]:
         try:
             item = _preview(directory / name)
-            if item["fields"] != item["cleaned"] or name != item["proposed"]:
+            if item["fields"] != item["cleaned"] or name != item["proposed"] or item["crops"]:
                 changes.append(item)
         except (OSError, MutagenError):
             skipped.append(name)
@@ -93,7 +96,8 @@ def _save(path, data):
     with tempfile.TemporaryDirectory(dir=path.parent, prefix="edit-") as temp:
         staged = Path(temp) / "audio.mp3"
         shutil.copy2(path, staged)
-        if fields != old:
+        crops = square_covers(tags)
+        if crops or fields != old:
             tags.save(staged, v2_version=tags.version[1] if tags.version[1] in (3, 4) else 3, v1=0)
         if target == path:
             os.replace(staged, path)

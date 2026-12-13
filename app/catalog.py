@@ -12,6 +12,8 @@ from uuid import UUID
 
 from mutagen.id3 import APIC, TALB, TCON, TDRC, TIT2, TPE1
 
+from .artwork import valid_catalog_jpeg
+
 _AGENT = "yt-mp3-downloader/1.0 ( https://github.com/zJvilian/yt-mp3-downloader )"
 _gate = threading.Lock()
 _last_request = 0.0
@@ -116,7 +118,7 @@ def enrich(values, tags, duration):
             pass
     try:
         art = _fetch(f"https://coverartarchive.org/release-group/{group_id}/front-500", 3_000_000)
-        if art.startswith(b"\xff\xd8\xff") and art.endswith(b"\xff\xd9"):
+        if valid_catalog_jpeg(art):
             tags.delall("APIC")
             tags.add(APIC(mime="image/jpeg", type=3, desc="Album cover", data=art))
     except _ERRORS:

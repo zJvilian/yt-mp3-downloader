@@ -5,11 +5,13 @@ import subprocess
 import tempfile
 import unittest
 import zipfile
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from mutagen.id3 import APIC, ID3, TIT2, TPE1
 from mutagen.mp3 import MP3
+from PIL import Image
 from yt_dlp import YoutubeDL
 
 from app import create_app
@@ -98,7 +100,7 @@ class MetadataTests(unittest.TestCase):
             cover = stage / "Test.jpg"
             subprocess.run([
                 "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=0.2",
-                "-f", "lavfi", "-i", "color=blue:s=64x64",
+                "-f", "lavfi", "-i", "color=blue:s=128x72",
                 "-map", "0:a", str(wav), "-map", "1:v", "-frames:v", "1", str(cover),
             ], check=True)
             ydl.post_process(str(wav), {
@@ -114,7 +116,8 @@ class MetadataTests(unittest.TestCase):
         self.assertGreater(audio.info.length, 0)
         self.assertEqual(str(audio.tags["TIT2"]), "Song")
         self.assertEqual(str(audio.tags["TPE1"]), "Artist")
-        self.assertTrue(audio.tags.getall("APIC"))
+        with Image.open(BytesIO(audio.tags.getall("APIC")[0].data)) as cover:
+            self.assertEqual(cover.size, (72, 72))
 
     def test_existing_files_are_read_only_and_untagged_files_stay_accessible(self):
         tags = ID3()

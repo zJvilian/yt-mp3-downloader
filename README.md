@@ -29,7 +29,9 @@ New MP3s use `Artist - Title.mp3` or just the title when the artist is unknown. 
 
 **Look up MP3 tags and artwork** is off by default under Download settings. Enabling it sends the artist, title and duration of each new MP3 to [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API/Search). A close duration and matching credits and title are required. A clear match can fill missing album, year and genre fields and replace the video thumbnail with a cover from the [Cover Art Archive](https://musicbrainz.org/doc/Cover_Art_Archive/API). Missing or ambiguous results and network errors leave local data in place. The setting is remembered in the current browser.
 
-Use the pencil beside a song to edit tags, choose a filename or preview **Clean up** before saving. **Clean up MP3s** previews local changes for the library and lets you select which files to update. Cleanup keeps existing artwork and requires no network calls. Saving a renamed song changes its download URL. Audio is copied without re-encoding.
+MP3 covers are center-cropped to a square after artwork selection and before the song appears. For example, a 1280 × 720 thumbnail becomes 720 × 720 without stretching. Square covers are preserved byte for byte. Songs without artwork stay coverless.
+
+Use the pencil beside a song to edit tags, choose a filename or preview **Clean up** before saving. **Clean up MP3s** previews local changes for the library and lets you select which files to update. The editor and cleanup preview show any proposed cover crops. Saving applies them locally, even when only the cover needs updating. Saving a renamed song changes its download URL. Audio is copied without re-encoding.
 
 ## Reliability and limitations
 
