@@ -3,6 +3,7 @@
 import os
 import re
 import shutil
+import sqlite3
 import tempfile
 from pathlib import Path
 
@@ -12,10 +13,12 @@ from mutagen.id3 import TIT2, TPE1
 
 from .artwork import square_covers
 from .auto_reload import get_filtered_files, notify_clients
+from .corrections import duration, remember
 from .metadata import (
     FIELDS, _text, available_name, library_lock, music_tags, read_tags, safe_filename,
     song_filename,
 )
+from .unreleased import identify
 
 editor = Blueprint("editor", __name__)
 
@@ -109,7 +112,14 @@ def _save(path, data):
                 target.unlink()
                 raise
     notify_clients()
-    return jsonify(success=True, name=target.name)
+    warning = None
+    if data.get("remember") is True and fields != old:
+        try:
+            remember(target, read_tags(target), old, fields)
+        except (OSError, sqlite3.Error, MutagenError, ValueError):
+            current_app.logger.exception("Failed to save personal metadata")
+            warning = "Song saved, but corrections could not be remembered."
+    return jsonify(success=True, name=target.name, warning=warning)
 
 
 @editor.route("/api/mp3/<filename>", methods=["GET", "POST"])
@@ -123,8 +133,22 @@ def song(filename):
         try:
             if request.method == "GET":
                 return jsonify(_preview(path))
-            return _save(path, data)
+            if isinstance(data, dict) and data.get("action") == "lookup":
+                if data.get("revision") != _revision(path):
+                    return jsonify(error="This song changed. Reopen it before searching."), 409
+                artist, title = data.get("artist"), data.get("title")
+                if not all(isinstance(s, str) and s.strip() and len(s) <= 500 for s in (artist, title)):
+                    raise ValueError("Enter both an artist and a title.")
+                parsed = music_tags({"artist": artist, "track": title})
+                seconds = duration(path)
+            else:
+                return _save(path, data)
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
         except (MutagenError, OSError):
             return jsonify(error="Could not read or save this MP3."), 500
+
+    # Release the library lock before any network call. The editor will check
+    # the revision again at save time.
+    result = identify(parsed[TPE1], parsed[TIT2], seconds)
+    return jsonify(fields=result.get("fields", {}), sources=result.get("sources", []))

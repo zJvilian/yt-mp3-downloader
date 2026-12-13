@@ -144,3 +144,15 @@ wa-tab-panel { --padding: var(--wa-space-m) 0 0; }
   .song-fields { grid-template-columns: minmax(0, 1fr); }
   .section-actions { width: 100%; }
 }
+
+.unreleased-settings, .song-lookup {
+  display: grid;
+  gap: var(--wa-space-xs);
+  padding-top: var(--wa-space-s);
+  border-top: 1px solid var(--wa-color-surface-border);
+}
+.unreleased-settings { margin-top: var(--wa-space-m); }
+.unreleased-settings small { color: var(--wa-color-text-quiet); }
+.song-lookup wa-button { justify-self: start; }
+.song-fields .remember-choice { display: flex; align-items: start; gap: var(--wa-space-xs); }
+.remember-choice input { accent-color: var(--wa-color-brand-fill-loud); }

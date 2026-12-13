@@ -31,6 +31,8 @@ def register_routes(app):
             quality = request.form.get("quality", "192")
             height = request.form.get("height", "1080")
             lookup = request.form.get("lookup") == "on"
+            unreleased = request.form.get("unreleased") == "on"
+            group_unreleased = request.form.get("group_unreleased") == "on"
             playlist = request.form.get("playlist") == "on"
             parsed = urlsplit(url)
             if parsed.scheme not in {"http", "https"} or not parsed.hostname or fmt not in {"mp3", "mp4"} or quality not in {"128", "192", "320"} or height not in {"720", "1080", "2160"}:
@@ -70,6 +72,7 @@ def register_routes(app):
                         download_id=download_id,
                         progress_callback=progress_cb,
                         output_dir=output_dir, quality=quality, height=height, playlist=playlist, lookup=lookup,
+                        unreleased=unreleased, group_unreleased=group_unreleased,
                     )
                     if active_downloads[download_id]["status"] != "cancelled":
                         active_downloads[download_id]["status"] = "completed"
@@ -132,7 +135,8 @@ def register_routes(app):
         
         # Build the full path
         filepath = safe_join(directory, filename)
-        if not filepath or os.path.islink(filepath):
+        if (not filepath or os.path.islink(filepath) or os.path.basename(filename) != filename
+                or not filename.lower().endswith("." + filetype)):
             return jsonify(success=False, error="Invalid filename"), 400
         
         # Check if file exists and delete it

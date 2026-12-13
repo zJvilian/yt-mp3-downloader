@@ -1,7 +1,9 @@
 """Music tags for downloaded MP3s and read-only labels for the library."""
 
+import logging
 import os
 import re
+import sqlite3
 import stat
 import threading
 import unicodedata
@@ -14,6 +16,8 @@ from mutagen.id3 import (
 )
 
 from .artwork import square_covers
+from .corrections import duration, recall
+from .unreleased import identify
 
 # Keep version names such as "(Live)" or "(Club Remix)".
 _VIDEO_LABEL = re.compile(
@@ -112,12 +116,36 @@ def read_tags(path):
         return ID3()
 
 
-def tag_mp3(path, info, *, lookup=False):
+def tag_mp3(path, info, *, lookup=False, unreleased=False, group_unreleased=False,
+            library=None):
     tags = read_tags(path)
     values = music_tags(info)
-    if lookup and values[TPE1] and values[TIT2]:
+    saved = {}
+    if library:
+        try:
+            saved = recall(library, path, tags, values[TPE1], values[TIT2])
+        except (sqlite3.Error, OSError, ValueError):
+            logging.exception("Could not read local corrections")
+    if unreleased:
+        result = identify(values[TPE1], values[TIT2], info.get("duration") or duration(path))
+        suggestion = result.get("fields", {})
+        values[TIT2] = suggestion.get("title", values[TIT2])
+        if values[TPE2] == values[TPE1]:
+            values[TPE2] = suggestion.get("artist", values[TPE2])
+        values[TPE1] = suggestion.get("artist", values[TPE1])
+        values[TCON] = values[TCON] or suggestion.get("genre", "")
+        if group_unreleased and not values[TALB] and not tags.get("TALB"):
+            values[TALB] = "Unreleased"
+    elif lookup and values[TPE1] and values[TIT2]:
         from .catalog import enrich
         enrich(values, tags, info.get("duration"))
+    # Apply manual changes last, including fields deliberately cleared in the editor.
+    if "artist" in saved and values[TPE2] == values[TPE1] and "album_artist" not in saved:
+        saved["album_artist"] = saved["artist"]
+    for key, value in saved.items():
+        if key in FIELDS:
+            values[FIELDS[key]] = value
+            tags.delall(FIELDS[key].__name__)
     square_covers(tags)
     for frame, value in values.items():
         if value:

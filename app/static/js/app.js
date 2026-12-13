@@ -192,12 +192,15 @@ async function editSong(name) {
     fillSong(editing.fields);
     $('#edit-cover').textContent = coverHint(editing);
     $('#edit-error').textContent = '';
+    $('#lookup-status').textContent = 'Check artist, title and duration with MusicBrainz and LRCLIB.';
+    $('#remember-tags').checked = true;
     $('#song-dialog').open = true;
   } catch (error) { toast(error.message); }
 }
 
-async function saveSong(item, fields, filename = '') {
-  const result = await requestJSON(songURL(item.name), { revision: item.revision, fields, filename });
+async function saveSong(item, fields, filename = '', remember = false) {
+  const result = await requestJSON(songURL(item.name), { revision: item.revision, fields, filename, remember });
+  if (result.warning) toast(result.warning, 'warning');
   if (currentTrack === item.name && result.name !== currentTrack) {
     const position = audio.currentTime;
     const resume = !audio.paused;
@@ -218,6 +221,45 @@ $('#clean-song').addEventListener('click', () => {
   }
   filenameHint();
 });
+$('#lookup-song').addEventListener('click', async () => {
+  const song = editing;
+  const status = $('#lookup-status');
+  const button = $('#lookup-song');
+  const values = Object.fromEntries(new FormData(form));
+  if (!values.artist.trim() || !values.title.trim()) {
+    status.textContent = 'Enter both an artist and a title first.';
+    return;
+  }
+  button.loading = true;
+  status.textContent = 'Checking MusicBrainz and LRCLIB…';
+  try {
+    const { fields, sources } = await requestJSON(songURL(song.name), {
+      action: 'lookup', revision: song.revision, artist: values.artist, title: values.title
+    });
+    if (editing !== song) return;
+    if (form.elements.title.value !== values.title || form.elements.artist.value !== values.artist) {
+      status.textContent = 'Details changed. Check again to update suggestions.';
+      return;
+    }
+    let changed = false;
+    for (const [key, value] of Object.entries(fields)) {
+      if (key === 'genre' && form.elements.genre.value) continue;
+      if (value !== values[key]) {
+        form.elements[key].value = value;
+        changed = true;
+      }
+    }
+    if (fields.artist && form.elements.album_artist.value === values.artist) {
+      form.elements.album_artist.value = fields.artist;
+    }
+    filenameHint();
+    status.textContent = sources.length
+      ? `${sources.join(' and ')} · ${changed ? 'Review suggestions before saving.' : 'Details already match.'}`
+      : 'No reliable match. Your details are unchanged.';
+  } catch (error) {
+    if (editing === song) status.textContent = error.message;
+  } finally { button.loading = false; }
+});
 $('#save-song').addEventListener('click', () => form.requestSubmit());
 form.addEventListener('submit', async e => {
   e.preventDefault();
@@ -225,7 +267,7 @@ form.addEventListener('submit', async e => {
   const { filename, ...fields } = Object.fromEntries(new FormData(form));
   $('#save-song').loading = true;
   try {
-    const saved = await saveSong(editing, fields, filename);
+    const saved = await saveSong(editing, fields, filename, $('#remember-tags').checked);
     $('#song-dialog').open = false;
     toast(`Saved ${saved}`, 'success');
   } catch (error) {
@@ -359,6 +401,14 @@ document.querySelectorAll('[data-persist]').forEach((el) => {
   } catch { /* storage disabled: preferences are optional */ }
   el.addEventListener('change', () => { try { localStorage.setItem(key, el[prop]); } catch {} });
 });
+
+function syncLookupSettings() {
+  const enabled = $('#unreleased').checked;
+  $('#official-lookup').disabled = enabled;
+  $('#unreleased-options').hidden = !enabled;
+}
+$('#unreleased').addEventListener('change', syncLookupSettings);
+syncLookupSettings();
 
 // ---- Live updates: SSE, falling back to polling ----
 render(data);

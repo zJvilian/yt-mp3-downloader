@@ -33,6 +33,16 @@ MP3 covers are center-cropped to a square after artwork selection and before the
 
 Use the pencil beside a song to edit tags, choose a filename or preview **Clean up** before saving. **Clean up MP3s** previews local changes for the library and lets you select which files to update. The editor and cleanup preview show any proposed cover crops. Saving applies them locally, even when only the cover needs updating. Saving a renamed song changes its download URL. Audio is copied without re-encoding.
 
+## Unreleased music
+
+Turn on **Unreleased music** in **Download settings** to use a recording search for new MP3s instead of the regular release lookup. The switch is off by default and remembered in this browser. You can group tracks without an album under **Unreleased**. This mode keeps the square source thumbnail and never takes release dates or album names from unofficial uploads.
+
+The search sends the title and duration to [MusicBrainz](https://musicbrainz.org/doc/MusicBrainz_API/Search/RecordingSearch) and checks title and artist against [LRCLIB](https://lrclib.net/docs#api-v2-beta). Only track metadata is requested. Neither service receives audio. Matching includes standalone recordings, bootlegs and promotions. It requires the same title, matching artist credits and duration within four seconds. Artist aliases need corroboration. Ambiguous recordings or unavailable sources can leave the cleaned source tags unchanged. Use **Check unreleased track** in the song editor to preview a lookup without saving it.
+
+**Remember corrections** in the editor is on by default. Only fields you change on save are remembered. Uncheck it for a one-off edit. Bulk cleanup does not train the library. Corrections take priority over catalog results on future downloads, including when online lookup is off. The app checks a local audio hash first, then accepts a unique artist and title match within two seconds for different encodings.
+
+Corrections are shared by all users of the instance. The SQLite database in `mp3s/.metadata/corrections.sqlite3` survives Docker rebuilds and **Clear all**. It is excluded from library listings and ZIPs. To reset it, stop the app and move the database out of the media directory.
+
 ## Reliability and limitations
 
 Downloads use separate temporary folders and absolute output paths. Errors, completion, and cancellation appear in the page. Cancellation is cooperative: it takes effect at the next downloader/postprocessor hook and may wait for network requests or FFmpeg. Finished files are retained. Jobs and their status history are lost on restart. Video selection requires an MP4-compatible source at the chosen resolution.

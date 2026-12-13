@@ -63,10 +63,21 @@
             <wa-option value="2160">4K</wa-option>
           </wa-select>
           <wa-switch form="download-form" name="playlist" value="on" data-persist>Download entire playlists</wa-switch>
-          <wa-switch form="download-form" name="lookup" value="on" data-persist>
+          <wa-switch id="official-lookup" form="download-form" name="lookup" value="on" data-persist>
             Look up MP3 tags and artwork
             <span slot="hint">Send artist, title and duration to MusicBrainz for new songs.</span>
           </wa-switch>
+        </div>
+        <div class="unreleased-settings">
+          <wa-switch id="unreleased" form="download-form" name="unreleased" value="on" data-persist>
+            Unreleased music
+          </wa-switch>
+          <small>Check MP3 artists, titles and duration with MusicBrainz and LRCLIB. This replaces the regular lookup and keeps the original cover.</small>
+          <div id="unreleased-options" hidden>
+            <wa-switch form="download-form" name="group_unreleased" value="on" data-persist>
+              Use “Unreleased” for empty album tags
+            </wa-switch>
+          </div>
         </div>
       </wa-details>
     </wa-card>
@@ -145,6 +156,16 @@
       </label>
       <small class="wide">Leave the filename blank to use the artist and title. Duplicates get a number.</small>
       <small class="wide" id="edit-cover"></small>
+      <div class="wide song-lookup">
+        <wa-button id="lookup-song" type="button" size="s" appearance="outlined">
+          <wa-icon slot="start" name="magnifying-glass"></wa-icon> Check unreleased track
+        </wa-button>
+        <small id="lookup-status" role="status"></small>
+      </div>
+      <label class="wide remember-choice">
+        <input id="remember-tags" type="checkbox" checked>
+        Remember corrections on this server for future downloads
+      </label>
       <span class="wide" role="alert" id="edit-error"></span>
     </form>
     <wa-button slot="footer" id="clean-song" appearance="plain">Clean up</wa-button>

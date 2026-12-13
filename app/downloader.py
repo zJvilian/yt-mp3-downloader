@@ -16,7 +16,8 @@ def cancel_download(download_id):
 
 
 def download_youtube(url, to_mp3=True, download_id=None, progress_callback=None,
-                     output_dir=None, quality="192", height="1080", playlist=False, lookup=False):
+                     output_dir=None, quality="192", height="1080", playlist=False, lookup=False,
+                     unreleased=False, group_unreleased=False):
     output_dir = os.path.abspath(output_dir or (Config.OUTPUT_DIR_MP3 if to_mp3 else Config.OUTPUT_DIR_MP4))
 
     def hook(data):
@@ -31,7 +32,8 @@ def download_youtube(url, to_mp3=True, download_id=None, progress_callback=None,
             path = info["filepath"]
             if not path.lower().endswith(".mp3") or os.path.dirname(path) != temporary:
                 raise RuntimeError("Expected a converted MP3 in the download directory")
-            name = tag_mp3(path, info, lookup=lookup)
+            name = tag_mp3(path, info, lookup=lookup, library=output_dir,
+                           unreleased=unreleased, group_unreleased=group_unreleased)
             # Publish each playlist entry atomically, after the last write.
             with library_lock, _lock:
                 if download_id in _cancelled:
