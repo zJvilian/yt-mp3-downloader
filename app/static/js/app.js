@@ -35,16 +35,22 @@ async function post(url) {
 // ---- Rendering ----
 const formatTime = (s) => (isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '0:00');
 
+function trackLabel(name) {
+  return data.mp3_labels?.[name] || name;
+}
+
 function renderFiles(type) {
   const list = $(`#${type}-list`);
   const files = data[`${type}_files`];
   $(`#${type}-count`).textContent = files.length;
-  if (list.dataset.files === JSON.stringify(files)) return; // unchanged, keep DOM (and focus) as is
-  list.dataset.files = JSON.stringify(files);
+  const signature = JSON.stringify([files, type === 'mp3' && data.mp3_labels]);
+  if (list.dataset.files === signature) return; // unchanged, keep DOM and focus
+  list.dataset.files = signature;
+  if (type === 'mp3' && currentTrack) $('#now-playing').textContent = trackLabel(currentTrack);
   list.replaceChildren(...files.map((name) => {
     const row = $('#file-row').content.firstElementChild.cloneNode(true);
     row.dataset.name = name;
-    row.querySelector('.row-name').textContent = name;
+    row.querySelector('.row-name').textContent = type === 'mp3' ? trackLabel(name) : name;
     row.querySelector('.row-name').title = name;
     row.querySelector('.row-download').href = `/${type}s/${encodeURIComponent(name)}`;
     row.querySelector('.row-download').download = name;
@@ -105,7 +111,7 @@ function playTrack(name) {
   if (name === currentTrack) return audio.paused ? audio.play() : audio.pause();
   currentTrack = name;
   audio.src = `/mp3s/${encodeURIComponent(name)}`;
-  $('#now-playing').textContent = name;
+  $('#now-playing').textContent = trackLabel(name);
   $('#player').hidden = false;
   audio.play().catch(() => toast('Unable to play this file.'));
 }

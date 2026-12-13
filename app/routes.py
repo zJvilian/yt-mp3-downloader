@@ -81,12 +81,7 @@ def register_routes(app):
             
             return redirect(url_for("index"))
 
-        # Get filtered files for display
-        mp3_files, mp4_files = get_filtered_files()
-        return render_template("index.html", 
-                              mp3_files=mp3_files, 
-                              mp4_files=mp4_files,
-                              active_downloads=active_downloads)
+        return render_template("index.html", initial_data=get_files_response(active_downloads))
 
     @app.route("/events")
     def events():
@@ -106,7 +101,7 @@ def register_routes(app):
             return jsonify({"success": True})
         return jsonify({"success": False, "error": "Download not found"}), 404
         
-    @app.route("/mp3s/<path:filename>")
+    @app.route("/mp3s/<filename>")
     def serve_mp3(filename):
         return send_from_directory(
             current_app.config["OUTPUT_DIR_MP3"],

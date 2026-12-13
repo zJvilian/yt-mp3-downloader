@@ -1,0 +1,114 @@
+"""Music tags for downloaded MP3s and read-only labels for the library."""
+
+import os
+import re
+import stat
+from functools import lru_cache
+
+from mutagen import MutagenError
+from mutagen.id3 import (
+    ID3, ID3NoHeaderError, TALB, TCOM, TCON, TDRC, TIT2, TPE1, TPE2, TPOS, TRCK,
+)
+
+# Keep version names such as "(Live)" or "(Club Remix)".
+_VIDEO_LABEL = re.compile(
+    r"\s*(?:[-–—|]\s*)?[(\[]\s*(?:official\s+)?"
+    r"(?:(?:(?:music|lyrics?)\s+)?video|audio|lyrics?|visuali[sz]er|hd|4k)"
+    r"(?:\s+(?:hd|4k))?\s*[)\]]"
+    r"|\s+(?:[-–—|]\s*)?official\s+(?:music video|video|audio|lyric video)$",
+    re.IGNORECASE,
+)
+# Some uploads credit a group and its performers after the song title.
+_GROUP_CREDITS = re.compile(
+    r"[^()]+\s+\((?P<names>[^(),]+(?:,\s*[^(),]+)+)\)\s+Original Version",
+    re.IGNORECASE,
+)
+
+
+def _text(value):
+    if isinstance(value, (list, tuple)):
+        return ", ".join(dict.fromkeys(filter(None, map(_text, value))))
+    return " ".join(str(value or "").replace("\x00", "").split())
+
+
+def _clean_title(title):
+    return _text(_VIDEO_LABEL.sub(" ", title)) or title
+
+
+def music_tags(info):
+    """Prefer music fields from the extractor over guesses from video titles."""
+    def field(name):
+        return _text(info.get(name))
+
+    artist = field("artists") or field("artist")
+    title = _clean_title(field("title"))
+    track = _clean_title(field("track"))
+    channel = field("channel") or field("uploader")
+    channel = re.sub(r"(?:\s+- Topic|VEVO)$", "", channel, flags=re.IGNORECASE).strip()
+    parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+    if len(parts) == 2:
+        left, right = parts
+        credits = _GROUP_CREDITS.fullmatch(right)
+        if artist.casefold() == left.casefold() or track.casefold() == right.casefold():
+            artist, title = artist or left, right
+        elif (credits or track.casefold() == left.casefold()
+              or (artist or channel).casefold() == right.casefold()):
+            artist = artist or (credits["names"] if credits else right)
+            title = left
+        elif not artist and not track:
+            artist, title = left, right
+    artist = artist or channel
+
+    year = field("release_year") or field("release_date")[:4]
+    return {
+        TIT2: track or title or field("id"),
+        TPE1: artist,
+        TPE2: field("album_artists") or field("album_artist") or artist,
+        TALB: field("album"),
+        TDRC: year if re.fullmatch(r"[1-9]\d{3}", year) else "",
+        TRCK: field("track_number"),
+        TPOS: field("disc_number"),
+        TCON: field("genres") or field("genre"),
+        TCOM: field("composers") or field("composer"),
+    }
+
+
+def tag_mp3(path, info):
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = ID3()
+    # Keep embedded artwork. Do not copy video descriptions or upload dates.
+    for frame, value in music_tags(info).items():
+        if value:
+            tags.add(frame(encoding=1, text=value))
+    tags.save(path, v2_version=3, v1=0)
+
+
+@lru_cache(maxsize=4096)
+def _read_label(path, mtime_ns, size):
+    # Cache only text, never the (potentially large) embedded artwork.
+    try:
+        tags = ID3(path)
+    except (OSError, MutagenError):
+        return None
+    title = _text(tags["TIT2"].text) if "TIT2" in tags else ""
+    if not title:
+        return None
+    artist = _text(tags["TPE1"].text) if "TPE1" in tags else ""
+    return f"{artist} – {title}" if artist else title
+
+
+def library_labels(directory, names):
+    labels = {}
+    for name in names:
+        path = os.path.join(directory, name)
+        try:
+            details = os.stat(path, follow_symlinks=False)
+        except OSError:
+            continue  # A concurrent delete can race the directory listing.
+        if stat.S_ISREG(details.st_mode):
+            label = _read_label(path, details.st_mtime_ns, details.st_size)
+            if label:
+                labels[name] = label
+    return labels

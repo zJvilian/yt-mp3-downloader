@@ -3,6 +3,7 @@ import threading
 import tempfile
 import yt_dlp
 from .config import Config
+from .metadata import tag_mp3
 
 _cancelled = set()
 _lock = threading.Lock()
@@ -16,20 +17,36 @@ def cancel_download(download_id):
 
 def download_youtube(url, to_mp3=True, download_id=None, progress_callback=None,
                      output_dir=None, quality="192", height="1080", playlist=False):
-    output_dir = output_dir or (Config.OUTPUT_DIR_MP3 if to_mp3 else Config.OUTPUT_DIR_MP4)
+    output_dir = os.path.abspath(output_dir or (Config.OUTPUT_DIR_MP3 if to_mp3 else Config.OUTPUT_DIR_MP4))
+
     def hook(data):
         with _lock:
             cancelled = download_id in _cancelled
         if cancelled:
             raise RuntimeError("Download cancelled")
-        if data.get("status") == "finished" and data.get("postprocessor") == "MoveFiles" and progress_callback:
+        if data.get("status") != "finished" or data.get("postprocessor") != "MoveFiles":
+            return
+        if to_mp3:
+            info = data["info_dict"]
+            path = info["filepath"]
+            if not path.lower().endswith(".mp3") or os.path.dirname(path) != temporary:
+                raise RuntimeError("Expected a converted MP3 in the download directory")
+            tag_mp3(path, info)
+            # Publish each playlist entry atomically, after the last write.
+            with _lock:
+                if download_id in _cancelled:
+                    raise RuntimeError("Download cancelled")
+                destination = os.path.join(output_dir, os.path.basename(path))
+                os.replace(path, destination)
+            info["filepath"] = destination
+        if progress_callback:
             progress_callback(download_id, data)
 
     # Each job owns its temporary files; cancellation cannot erase another job.
     try:
         with tempfile.TemporaryDirectory(prefix="download-", dir=output_dir) as temporary:
             opts = {
-                "paths": {"home": output_dir, "temp": temporary},
+                "paths": {"home": temporary if to_mp3 else output_dir, "temp": temporary},
                 "outtmpl": "%(title)s [%(id)s].%(ext)s",
                 "format": "bestaudio/best" if to_mp3 else f"bv*[ext=mp4][height<={height}]+ba[ext=m4a]/b[ext=mp4][height<={height}]",
                 "merge_output_format": "mp4",
@@ -38,7 +55,11 @@ def download_youtube(url, to_mp3=True, download_id=None, progress_callback=None,
                 "socket_timeout": 30, "retries": 3,
                 "progress_hooks": [hook],
                 "postprocessor_hooks": [hook],
-                "postprocessors": ([{"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": quality}] if to_mp3 else []) + [{"key": "FFmpegMetadata"}, {"key": "EmbedThumbnail"}],
+                "postprocessors": [
+                    {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": quality}
+                    if to_mp3 else {"key": "FFmpegMetadata"},
+                    {"key": "EmbedThumbnail"},
+                ],
             }
             if os.path.isfile(Config.COOKIE_FILE):
                 # yt-dlp writes its cookie jar on exit, so copy read-only mounts.

@@ -153,7 +153,7 @@
     </li>
   </template>
 
-  <script id="initial-data" type="application/json">{{ {"mp3_files": mp3_files, "mp4_files": mp4_files, "active_downloads": active_downloads}|tojson }}</script>
+  <script id="initial-data" type="application/json">{{ initial_data|tojson }}</script>
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 </body>
 </html>
